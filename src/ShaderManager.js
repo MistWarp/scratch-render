@@ -40,7 +40,9 @@ class ShaderManager {
         const cache = this._shaderCache[drawMode];
         if (drawMode === ShaderManager.DRAW_MODE.silhouette) {
             // Silhouette mode isn't affected by these effects.
-            effectBits &= ~(ShaderManager.EFFECT_INFO.color.mask | ShaderManager.EFFECT_INFO.brightness.mask);
+            effectBits &= ~(ShaderManager.EFFECT_INFO.color.mask |
+                ShaderManager.EFFECT_INFO.brightness.mask |
+                ShaderManager.EFFECT_INFO.exposure.mask);
         }
         let shader = cache[effectBits];
         if (!shader) {
@@ -197,6 +199,14 @@ ShaderManager.EFFECT_INFO = {
         uniformName: 'u_ghost',
         mask: 1 << 6,
         converter: x => 1 - (Math.max(0, Math.min(x, 100)) / 100),
+        shapeChanges: false
+    },
+    /** Exposure effect */
+    exposure: {
+        uniformName: 'u_exposure',
+        mask: 1 << 7,
+        // The block value is in stops: 1 doubles the light, -1 halves it.
+        converter: x => x,
         shapeChanges: false
     }
 };

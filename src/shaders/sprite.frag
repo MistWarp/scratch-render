@@ -32,6 +32,9 @@ uniform float u_mosaic;
 #ifdef ENABLE_ghost
 uniform float u_ghost;
 #endif // ENABLE_ghost
+#ifdef ENABLE_exposure
+uniform float u_exposure;
+#endif
 
 #ifdef DRAW_MODE_line
 varying vec4 v_lineColor;
@@ -110,6 +113,47 @@ vec3 convertHSV2RGB(vec3 hsv)
 	return rgb * c + hsv.z - c;
 }
 #endif // !defined(DRAW_MODE_silhouette) && (defined(ENABLE_color))
+
+vec3 srgbToLinear(vec3 c) {
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+}
+
+vec3 linearToSrgb(vec3 c) {
+    return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+
+vec3 SpriteToneMapping(vec3 color, float value)
+{
+    if (value > 0.0) {
+        // Over-exposure, based on Khronos PBR Neutral
+        vec3 base = color * (1.0 + value);
+        value = min(value, 1.0);
+        color = base;
+
+        // Parameters
+        const float baseMix = 0.18;
+        const float compression = 0.55;
+        const float desaturation = 0.7;
+
+        float x = min(color.r, min(color.g, color.b));
+        color -= x < 0.08 ? x - 6.25 * x * x : 0.04; // RGB offset
+        float peak = max(color.r, max(color.g, color.b));
+        if (peak < compression) {
+            return mix(base, mix(color, base, 0.5), value); // Shadows
+        }
+
+        // Highlights
+        const float d = 1.0 - compression;
+        float newPeak = 1.0 - d * d / (peak + d - compression);
+        return mix(base, mix(color * newPeak / peak, newPeak * vec3(1.1, 1.1, 1.1),
+            1.0 - 1.0 / (desaturation * (peak - newPeak) + 1.0)) + ((base - 0.3) * baseMix), value);
+    } else {
+        // Under-exposure
+        float fac = min(value * -2.5, 1.25);
+        return mix(color, color * ((color + 0.5) * (0.63 + (value * value * -0.8))) *
+            mix(vec3(1.0, 1.0, 1.0), (color - 0.16) * 1.7, fac), min(fac * 1.3, 1.22));
+    }
+}
 
 const vec2 kCenter = vec2(0.5, 0.5);
 
@@ -192,6 +236,16 @@ void main()
 	gl_FragColor.rgb *= gl_FragColor.a + epsilon;
 
 	#endif // defined(ENABLE_color) || defined(ENABLE_brightness)
+
+	#ifdef ENABLE_exposure
+	{
+		gl_FragColor.rgb = clamp(gl_FragColor.rgb / (gl_FragColor.a + epsilon), 0.0, 1.0);
+		vec3 lin = srgbToLinear(gl_FragColor.rgb);
+	    lin = SpriteToneMapping(lin, u_exposure);
+		gl_FragColor.rgb = linearToSrgb(clamp(lin, -1.0, 1.0));
+		gl_FragColor.rgb *= gl_FragColor.a + epsilon;
+	}
+	#endif // ENABLE_exposure
 
 	#ifdef ENABLE_ghost
 	gl_FragColor *= u_ghost;

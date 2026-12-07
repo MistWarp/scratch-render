@@ -37,6 +37,7 @@
     "jsdoc": "3.6.7",
     "json": "9.0.6",
     "playwright-chromium": "1.13.0",
+    "scratch-render-fonts": "github:TurboWarp/scratch-render-fonts#master",
     "scratch-vm": "0.2.0-prerelease.20201125065300",
     "tap": "11.1.5",
     "travis-after-all": "1.4.5",

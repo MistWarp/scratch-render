@@ -49,8 +49,9 @@ class EffectTransform {
 
         const enableColor = (effects & ShaderManager.EFFECT_INFO.color.mask) !== 0;
         const enableBrightness = (effects & ShaderManager.EFFECT_INFO.brightness.mask) !== 0;
+        const enableExposure = (effects & ShaderManager.EFFECT_INFO.exposure.mask) !== 0;
 
-        if (enableColor || enableBrightness) {
+        if (enableColor || enableBrightness || enableExposure) {
             // gl_FragColor.rgb /= gl_FragColor.a + epsilon;
             // Here, we're dividing by the (previously pre-multiplied) alpha to ensure HSV is properly calculated
             // for partially transparent pixels.
@@ -98,6 +99,14 @@ class EffectTransform {
                 inOutColor[0] += brightness;
                 inOutColor[1] += brightness;
                 inOutColor[2] += brightness;
+            }
+
+            if (enableExposure) {
+                // Matches the shader's clamp; +/-10 stops is already black/white.
+                const exposure = Math.pow(2, Math.max(-10, Math.min(uniforms.u_exposure, 10)));
+                inOutColor[0] *= exposure;
+                inOutColor[1] *= exposure;
+                inOutColor[2] *= exposure;
             }
 
             // gl_FragColor.rgb *= gl_FragColor.a + epsilon;
