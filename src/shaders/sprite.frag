@@ -240,9 +240,7 @@ void main()
 	#ifdef ENABLE_exposure
 	{
 		gl_FragColor.rgb = clamp(gl_FragColor.rgb / (gl_FragColor.a + epsilon), 0.0, 1.0);
-		vec3 lin = srgbToLinear(gl_FragColor.rgb);
-	    lin = SpriteToneMapping(lin, u_exposure);
-		gl_FragColor.rgb = linearToSrgb(clamp(lin, -1.0, 1.0));
+		gl_FragColor.rgb = SpriteToneMapping(gl_FragColor.rgb, u_exposure);
 		gl_FragColor.rgb *= gl_FragColor.a + epsilon;
 	}
 	#endif // ENABLE_exposure
