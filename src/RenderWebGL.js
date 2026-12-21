@@ -279,6 +279,8 @@ class RenderWebGL extends EventEmitter {
 
         this.offscreenTouching = false;
 
+        this._maxViewportDims = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+
         this.useRealLayerIndexes = false;
 
         this.dirty = true;
@@ -2131,10 +2133,18 @@ class RenderWebGL extends EventEmitter {
             return;
         }
 
+        const skin = /** @type {PenSkin} */ this._allSkins[penSkinID];
+        const quality = skin.renderQuality;
+
         const bounds = stampDrawable.getFastBounds();
         // Ideally we wouldn't need to check offscreenTouching at all here, but the camera extensions
         // do too many crazy things to risk changing this control flow.
-        if (!this.offscreenTouching) {
+        const [maxViewportWidth, maxViewportHeight] = this._maxViewportDims;
+        if (
+            !this.offscreenTouching ||
+            bounds.width * quality > maxViewportWidth ||
+            bounds.height * quality > maxViewportHeight
+        ) {
             bounds.clamp(this._xLeft, this._xRight, this._yBottom, this._yTop);
         }
         if (bounds.width === 0 || bounds.height === 0) {
@@ -2143,15 +2153,12 @@ class RenderWebGL extends EventEmitter {
 
         this._doExitDrawRegion();
 
-        const skin = /** @type {PenSkin} */ this._allSkins[penSkinID];
-
         const gl = this._gl;
         twgl.bindFramebufferInfo(gl, skin._framebuffer);
 
         // Limit size of viewport to the bounds around the stamp Drawable and create the projection matrix for the draw.
         // TW: We upscale the "stage space" to "screen space" and then snap the coordinates so that tiled projects
         // don't have seems between sprites.
-        const quality = skin.renderQuality;
         bounds.left *= quality;
         bounds.right *= quality;
         bounds.top *= quality;
