@@ -9,6 +9,8 @@ global.ImageData = class {
 const twgl = require('twgl.js');
 const PenSkin = require('../../src/PenSkin');
 const SVGSkin = require('../../src/SVGSkin');
+const RasterCanvas = require('../../src/RasterCanvas');
+const SkinResidency = require('../../src/SkinResidency');
 
 test('pen resize preserves pixels before releasing old GPU resources', t => {
     const calls = [];
@@ -43,7 +45,11 @@ test('pen resize preserves pixels before releasing old GPU resources', t => {
 
 test('SVG disposal disconnects pending image callbacks and frees MIPs', t => {
     const freed = [];
-    const skin = new SVGSkin(1, {gl: {deleteTexture: texture => freed.push(texture)}});
+    const skin = new SVGSkin(1, {
+        gl: {deleteTexture: texture => freed.push(texture)},
+        residency: new SkinResidency(),
+        vectorCanvas: new RasterCanvas({reuse: false})
+    });
     const texture = {};
     skin._scaledMIPs.push(texture);
     skin._svgImage.onload = () => t.fail('disposed image callback');

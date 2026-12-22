@@ -17,6 +17,89 @@ class BitmapSkin extends Skin {
 
         /** @type {Array<int>} */
         this._textureSize = [0, 0];
+
+        this._encodedImage = null;
+        this._decodedImage = null;
+        renderer.residency.add(this);
+    }
+
+    canReleaseTexture () {
+        return this._encodedImage !== null;
+    }
+
+    canReleasePixels () {
+        return this._encodedImage !== null;
+    }
+
+    releaseTexture () {
+        this._renderer.gl.deleteTexture(this._texture);
+        this._texture = null;
+        this._renderer.residency.setTextureBytes(this, 0);
+    }
+
+    releasePixels () {
+        this._silhouette.release(this._textureSize[0], this._textureSize[1]);
+        this._renderer.residency.setPixelBytes(this, 0);
+    }
+
+    needsDecode () {
+        return this._encodedImage !== null && this._texture === null && this._decodedImage === null;
+    }
+
+    offerDecodedImage (decodedImage) {
+        if (this.needsDecode()) {
+            this._decodedImage = decodedImage;
+        } else {
+            decodedImage.close();
+        }
+    }
+
+    isMetricsReady () {
+        return this._encodedImage !== null || super.isMetricsReady();
+    }
+
+    updateSilhouette () {
+        const silhouette = this._silhouette;
+        if (this._encodedImage !== null && silhouette._colorData === null) {
+            const residency = this._renderer.residency;
+            residency.pixelMisses++;
+            this._drawEncodedImage();
+            silhouette.update(this._renderer.bitmapCanvas.readPixels());
+            residency.setPixelBytes(this, this._textureSize[0] * this._textureSize[1] * 4);
+            return;
+        }
+        this.pixelsUsedAt = this._renderer.residency.now;
+        silhouette.unlazy();
+    }
+
+    _setEncodedImage (image) {
+        const residency = this._renderer.residency;
+        if (this._texture) this.releaseTexture();
+        this._renderer.bitmapCanvas.forget(this);
+        this._discardDecodedImage();
+        this._encodedImage = image;
+        this._silhouette.release(image.naturalWidth, image.naturalHeight);
+        residency.setPixelBytes(this, 0);
+    }
+
+    _discardDecodedImage () {
+        if (this._decodedImage) this._decodedImage.close();
+        this._decodedImage = null;
+    }
+
+    _drawEncodedImage () {
+        const image = this._encodedImage;
+        return this._renderer.bitmapCanvas.draw(this, image, image.naturalWidth, image.naturalHeight, 1);
+    }
+
+    _uploadEncodedImage () {
+        const gl = this._renderer.gl;
+        const residency = this._renderer.residency;
+        if (this._decodedImage === null) residency.textureMisses++;
+        this._texture = twgl.createTexture(gl, {auto: false, wrap: gl.CLAMP_TO_EDGE});
+        this._uploadTexture(this._decodedImage || this._drawEncodedImage());
+        this._discardDecodedImage();
+        residency.setTextureBytes(this, this._textureSize[0] * this._textureSize[1] * 4);
     }
 
     /**
@@ -27,6 +110,10 @@ class BitmapSkin extends Skin {
             this._renderer.gl.deleteTexture(this._texture);
             this._texture = null;
         }
+        this._discardDecodedImage();
+        this._encodedImage = null;
+        this._renderer.bitmapCanvas.forget(this);
+        this._renderer.residency.remove(this);
         super.dispose();
     }
 
@@ -35,6 +122,7 @@ class BitmapSkin extends Skin {
      */
     onContextRestored () {
         this._texture = null;
+        this._renderer.residency.setTextureBytes(this, 0);
         super.onContextRestored();
     }
 
@@ -51,6 +139,8 @@ class BitmapSkin extends Skin {
      */
     // eslint-disable-next-line no-unused-vars
     getTexture (scale) {
+        if (this._encodedImage !== null && this._texture === null) this._uploadEncodedImage();
+        this.textureUsedAt = this._renderer.residency.now;
         return this._texture || super.getTexture();
     }
 
@@ -67,6 +157,18 @@ class BitmapSkin extends Skin {
             super.setEmptyImageData();
             return;
         }
+        if (bitmapData instanceof HTMLImageElement && bitmapData.reusable === false) {
+            this._setEncodedImage(bitmapData);
+            this._finishSettingBitmap(bitmapData, costumeResolution, rotationCenter);
+            return;
+        }
+        if (this._encodedImage !== null) {
+            this._encodedImage = null;
+            this._discardDecodedImage();
+            this._renderer.residency.setTextureBytes(this, 0);
+            this._renderer.residency.setPixelBytes(this, 0);
+        }
+
         const gl = this._renderer.gl;
 
         // TW: We want to use <canvas> as-is because reading ImageData wastes memory.
@@ -91,6 +193,10 @@ class BitmapSkin extends Skin {
         this._setTexture(textureData);
 
         // Do these last in case any of the above throws an exception
+        this._finishSettingBitmap(bitmapData, costumeResolution, rotationCenter);
+    }
+
+    _finishSettingBitmap (bitmapData, costumeResolution, rotationCenter) {
         this._costumeResolution = costumeResolution || 2;
         this._textureSize = BitmapSkin._getBitmapSize(bitmapData);
 

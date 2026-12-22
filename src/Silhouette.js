@@ -167,32 +167,44 @@ class Silhouette {
         delete this.colorAtLinear;
     }
 
-    unlazy (vectorImage, vectorScale) {
-        if (!this._lazyData) {
+    release (width, height) {
+        this._hull = null;
+        this._width = width;
+        this._height = height;
+        this._lazyData = null;
+        this._colorData = null;
+        this._getColor = getColor4b;
+        delete this.colorAtNearest;
+        delete this.colorAtLinear;
+    }
+
+    unlazy () {
+        const picture = this._lazyData;
+        if (!picture) {
             return;
         }
-        this._hull = null;
-
-        const width = this._lazyData.width;
-        const height = this._lazyData.height;
-        if (width && height) {
-            const canvas = Silhouette._updateCanvas();
-            canvas.width = width;
-            canvas.height = height;
-            const ctx = canvas.getContext('2d', {willReadFrequently: true});
-
-            ctx.clearRect(0, 0, width, height);
-            if (vectorImage) {
-                ctx.setTransform(vectorScale, 0, 0, vectorScale, 0, 0);
-                ctx.drawImage(vectorImage, 0, 0);
-            } else {
-                ctx.drawImage(this._lazyData, 0, 0, width, height);
-            }
-            const textureData = ctx.getImageData(0, 0, width, height);
-            this._colorData = textureData.data;
-        }
-
+        const {width, height} = picture;
+        this._readPixels(width, height, context => context.drawImage(picture, 0, 0, width, height));
         this._lazyData = null;
+    }
+
+    readVector (image, scale) {
+        this._readPixels(this._width, this._height, context => {
+            context.setTransform(scale, 0, 0, scale, 0, 0);
+            context.drawImage(image, 0, 0);
+        });
+    }
+
+    _readPixels (width, height, draw) {
+        this._hull = null;
+        if (!(width && height)) return;
+        const canvas = Silhouette._updateCanvas();
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext('2d', {willReadFrequently: true});
+        context.clearRect(0, 0, width, height);
+        draw(context);
+        this._colorData = context.getImageData(0, 0, width, height).data;
     }
 
     /**
