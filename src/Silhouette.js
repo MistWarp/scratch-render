@@ -164,7 +164,7 @@ class Silhouette {
         delete this.colorAtLinear;
     }
 
-    unlazy () {
+    unlazy (vectorImage, vectorScale) {
         if (!this._lazyData) {
             return;
         }
@@ -175,10 +175,15 @@ class Silhouette {
             const canvas = Silhouette._updateCanvas();
             canvas.width = width;
             canvas.height = height;
-            const ctx = canvas.getContext('2d');
+            const ctx = canvas.getContext('2d', {willReadFrequently: true});
 
             ctx.clearRect(0, 0, width, height);
-            ctx.drawImage(this._lazyData, 0, 0, width, height);
+            if (vectorImage) {
+                ctx.setTransform(vectorScale, 0, 0, vectorScale, 0, 0);
+                ctx.drawImage(vectorImage, 0, 0);
+            } else {
+                ctx.drawImage(this._lazyData, 0, 0, width, height);
+            }
             const textureData = ctx.getImageData(0, 0, width, height);
             this._colorData = textureData.data;
         }
