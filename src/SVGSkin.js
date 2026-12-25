@@ -163,7 +163,11 @@ class SVGSkin extends Skin {
     updateSilhouette (scale = [100, 100]) {
         // Ensure a silhouette exists.
         this.getTexture(scale);
-        this._silhouette.unlazy();
+        if (this._svgImageLoaded) {
+            this._silhouette.unlazy(this._svgImage, this._largestMIPScale);
+        } else {
+            this._silhouette.unlazy();
+        }
     }
 
     /**

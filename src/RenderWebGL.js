@@ -203,6 +203,12 @@ class RenderWebGL extends EventEmitter {
             throw new Error('Could not get WebGL context: this browser or environment may not support WebGL.');
         }
 
+        this._clientSize = null;
+        this._clientSizeObserver = null;
+        this._pickBounds = new Rectangle();
+        this._pickPoint = twgl.v3.create();
+        this._observeClientSize();
+
         /** @type {RenderWebGL.UseGpuModes} */
         this._useGpuMode = RenderWebGL.UseGpuModes.Automatic;
 
@@ -1416,10 +1422,36 @@ class RenderWebGL extends EventEmitter {
      *                      left <= right.
      */
     clientSpaceToScratchBounds(centerX, centerY, width = 1, height = 1) {
-        const gl = this._gl;
+        const bounds = new Rectangle();
+        this._initClientSpaceBounds(bounds, centerX, centerY, width, height);
+        return bounds;
+    }
 
-        const clientToScratchX = this._nativeSize[0] / gl.canvas.clientWidth;
-        const clientToScratchY = this._nativeSize[1] / gl.canvas.clientHeight;
+    _observeClientSize() {
+        const { canvas } = this._gl;
+        if (typeof ResizeObserver !== 'function' || typeof Element !== 'function' || !(canvas instanceof Element)) {
+            return;
+        }
+        this._clientSizeObserver = new ResizeObserver(() => {
+            this._clientSize = null;
+        });
+        this._clientSizeObserver.observe(canvas);
+    }
+
+    _getClientSize() {
+        if (this._clientSize) return this._clientSize;
+        const { clientWidth, clientHeight } = this._gl.canvas;
+        const clientSize = [clientWidth, clientHeight];
+        if (this._clientSizeObserver && clientWidth > 0 && clientHeight > 0) {
+            this._clientSize = clientSize;
+        }
+        return clientSize;
+    }
+
+    _initClientSpaceBounds(bounds, centerX, centerY, width = 1, height = 1) {
+        const clientSize = this._getClientSize();
+        const clientToScratchX = this._nativeSize[0] / clientSize[0];
+        const clientToScratchY = this._nativeSize[1] / clientSize[1];
 
         width *= clientToScratchX;
         height *= clientToScratchY;
@@ -1434,10 +1466,8 @@ class RenderWebGL extends EventEmitter {
         // y is offset +0.5
         const yOfs = (height % 2) ? 0 : -0.5;
 
-        const bounds = new Rectangle();
         bounds.initFromBounds(Math.floor(this._xLeft + x + xOfs), Math.floor(this._xLeft + x + xOfs + width - 1),
             Math.ceil(this._yTop - y + yOfs), Math.ceil(this._yTop - y + yOfs + height - 1));
-        return bounds;
     }
 
     /**
@@ -1456,17 +1486,16 @@ class RenderWebGL extends EventEmitter {
         if (!drawable) {
             return false;
         }
-        const bounds = this.clientSpaceToScratchBounds(centerX, centerY, touchWidth, touchHeight);
+        const bounds = this._pickBounds;
+        this._initClientSpaceBounds(bounds, centerX, centerY, touchWidth, touchHeight);
 
-        const drawableBounds = drawable.getFastBounds();
-        drawableBounds.snapToInt();
-        if (!drawableBounds.intersects(bounds)) {
+        if (!drawable.getSnappedFastBounds().intersects(bounds)) {
             return false;
         }
 
         drawable.updateCPURenderAttributes();
 
-        const worldPos = twgl.v3.create();
+        const worldPos = this._pickPoint;
         for (worldPos[1] = bounds.bottom; worldPos[1] <= bounds.top; worldPos[1]++) {
             for (worldPos[0] = bounds.left; worldPos[0] <= bounds.right; worldPos[0]++) {
                 if (drawable.isTouching(worldPos)) {
