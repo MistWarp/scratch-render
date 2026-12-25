@@ -429,6 +429,7 @@ class RenderWebGL extends EventEmitter {
      */
     resize(pixelsWide, pixelsTall) {
         const { canvas } = this._gl;
+        this._clientSize = null;
         const pixelRatio = window.devicePixelRatio || 1;
         const newWidth = Math.round(pixelsWide * pixelRatio);
         const newHeight = Math.round(pixelsTall * pixelRatio);
@@ -1438,11 +1439,15 @@ class RenderWebGL extends EventEmitter {
         this._clientSizeObserver.observe(canvas);
     }
 
+    _canObserveClientSize() {
+        return this._clientSizeObserver !== null && this._gl.canvas.ownerDocument === document;
+    }
+
     _getClientSize() {
-        if (this._clientSize) return this._clientSize;
+        if (this._clientSize && this._canObserveClientSize()) return this._clientSize;
         const { clientWidth, clientHeight } = this._gl.canvas;
         const clientSize = [clientWidth, clientHeight];
-        if (this._clientSizeObserver && clientWidth > 0 && clientHeight > 0) {
+        if (clientWidth > 0 && clientHeight > 0 && this._canObserveClientSize()) {
             this._clientSize = clientSize;
         }
         return clientSize;

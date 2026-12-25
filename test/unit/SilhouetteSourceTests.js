@@ -16,7 +16,8 @@ const SVGSkin = require('../../src/SVGSkin');
 const makeSkin = loaded => {
     const skin = Object.create(SVGSkin.prototype);
     skin._silhouette = new Silhouette();
-    skin._silhouette.update({name: 'canvas', width: 4, height: 6});
+    skin._canvas = {name: 'canvas', width: 4, height: 6};
+    skin._silhouette.update(skin._canvas);
     skin._svgImage = {name: 'svg'};
     skin._svgImageLoaded = loaded;
     skin._largestMIPScale = 2;
@@ -39,5 +40,13 @@ test('a vector silhouette keeps the old picture while a new image is loading', t
     const skin = makeSkin(false);
     skin.updateSilhouette();
     t.same(calls, [['clear'], ['draw', 'canvas']]);
+    t.end();
+});
+
+test('a vector skin given another picture reads that picture', t => {
+    const skin = makeSkin(true);
+    skin._silhouette.update({name: 'other', width: 2, height: 2});
+    skin.updateSilhouette();
+    t.same(calls, [['clear'], ['draw', 'other']]);
     t.end();
 });

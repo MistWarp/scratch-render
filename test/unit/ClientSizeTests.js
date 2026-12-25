@@ -12,7 +12,10 @@ const makeRenderer = size => {
             reads.count++;
             return size.width;
         }},
-        clientHeight: {get: () => size.height}
+        clientHeight: {get: () => size.height},
+        ownerDocument: {value: global.document, writable: true},
+        width: {value: 480},
+        height: {value: 360}
     });
     const renderer = Object.create(RenderWebGL.prototype);
     Object.assign(renderer, {
@@ -71,6 +74,15 @@ test('the canvas size is remembered until the canvas is resized', t => {
     renderer._xLeft = -480;
     renderer._yTop = 360;
     t.same(corners(renderer.clientSpaceToScratchBounds(240, 180)), [-240, -240, 180, 180]);
+
+    renderer.resize(480, 360);
+    renderer.clientSpaceToScratchBounds(240, 180);
+    t.equal(reads.count, 5, 'resizing the stage forgets the size at once');
+
+    renderer._gl.canvas.ownerDocument = {};
+    renderer.clientSpaceToScratchBounds(240, 180);
+    renderer.clientSpaceToScratchBounds(240, 180);
+    t.equal(reads.count, 7, 'a canvas moved to another window is not remembered');
     delete global.Element;
     delete global.ResizeObserver;
     t.end();
