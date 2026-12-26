@@ -62,6 +62,9 @@ class TextBubbleSkin extends Skin {
         /** @type {boolean} */
         this._textureDirty = true;
 
+        this._styleKey = '';
+        this._fonts = null;
+
         /**
          * Use setStyle() instead of modfying directly.
          * Supplied values are considered trusted and will not be further checked or sanitized.
@@ -113,6 +116,15 @@ class TextBubbleSkin extends Skin {
      * @param {!boolean} pointsLeft - which side the bubble is pointing.
      */
     setTextBubble (type, text, pointsLeft) {
+        const styleKey = JSON.stringify(this._style);
+        const fonts = this._renderer.customFonts;
+        if (this._text === text && this._bubbleType === type && this._pointsLeft === pointsLeft &&
+            this._styleKey === styleKey && this._fonts === fonts &&
+            this._renderTextBubble === TextBubbleSkin.unpatchedRender) {
+            return;
+        }
+        this._styleKey = styleKey;
+        this._fonts = fonts;
         this._text = text;
         this._bubbleType = type;
         this._pointsLeft = pointsLeft;
@@ -306,5 +318,7 @@ class TextBubbleSkin extends Skin {
         return this._texture;
     }
 }
+
+TextBubbleSkin.unpatchedRender = TextBubbleSkin.prototype._renderTextBubble;
 
 module.exports = TextBubbleSkin;
