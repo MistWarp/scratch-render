@@ -15,7 +15,7 @@ scratch-render draws the MistWarp stage with WebGL: sprites, pen, text bubbles, 
 
 ## Checks
 
-`npm run lint`, `npm run tap`, `npm run build`, and `npm run check:conventions`, which rejects code comments and em dashes in the lines you add.
+`pnpm run lint`, `pnpm run tap`, `pnpm run build`, and `pnpm run check:conventions`, which rejects code comments and em dashes in the lines you add.
 
 ## Working here
 
