@@ -109,6 +109,8 @@ class Silhouette {
 
         this._lazyData = null;
 
+        this._hull = null;
+
         /**
          * The data representing a skin's silhouette shape.
          * @type {Uint8ClampedArray}
@@ -130,6 +132,7 @@ class Silhouette {
      * rendering can be queried from.
      */
     update (bitmapData, isPremultiplied = false) {
+        this._hull = null;
         let imageData;
         if (bitmapData instanceof ImageData) {
             // If handed ImageData directly, use it directly.
@@ -168,6 +171,7 @@ class Silhouette {
         if (!this._lazyData) {
             return;
         }
+        this._hull = null;
 
         const width = this._lazyData.width;
         const height = this._lazyData.height;

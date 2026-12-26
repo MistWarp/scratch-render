@@ -16,6 +16,7 @@ const log = require('./util/log');
 const __isTouchingPosition = twgl.v3.create();
 const __hullProjection = twgl.m4.ortho(-1, 1, -1, 1, -1, 1);
 const __hullTransform = twgl.m4.identity();
+const __nextVector = twgl.v3.create();
 const FLOATING_POINT_ERROR_ALLOWANCE = 1e-6;
 const FREE_MOVES_RANGE = 1e4;
 const SHAPE_EFFECTS_MASK = ShaderManager.EFFECT_INFO.fisheye.mask |
@@ -257,13 +258,11 @@ class Drawable {
     updatePosition (position) {
         if (this._position[0] !== position[0] ||
             this._position[1] !== position[1]) {
-            if (this._highQuality) {
-                this._position[0] = position[0];
-                this._position[1] = position[1];
-            } else {
-                this._position[0] = Math.round(position[0]);
-                this._position[1] = Math.round(position[1]);
-            }
+            __nextVector[0] = this._highQuality ? position[0] : Math.round(position[0]);
+            __nextVector[1] = this._highQuality ? position[1] : Math.round(position[1]);
+            if (this._position[0] === __nextVector[0] && this._position[1] === __nextVector[1]) return;
+            this._position[0] = __nextVector[0];
+            this._position[1] = __nextVector[1];
             this._renderer.dirty = true;
             const freeMovesLeft = this._freeMovesLeft;
             this.setTransformDirty();
@@ -293,6 +292,9 @@ class Drawable {
     updateScale (scale) {
         if (this._scale[0] !== scale[0] ||
             this._scale[1] !== scale[1]) {
+            __nextVector[0] = scale[0];
+            __nextVector[1] = scale[1];
+            if (this._scale[0] === __nextVector[0] && this._scale[1] === __nextVector[1]) return;
             this._scale[0] = scale[0];
             this._scale[1] = scale[1];
             this._renderer.dirty = true;
@@ -320,15 +322,17 @@ class Drawable {
      * @param {number} rawValue A new effect value.
      */
     updateEffect (effectName, rawValue) {
-        this._renderer.dirty = true;
         const effectInfo = ShaderManager.EFFECT_INFO[effectName];
-        if (rawValue) {
-            this.enabledEffects |= effectInfo.mask;
-        } else {
-            this.enabledEffects &= ~effectInfo.mask;
-        }
+        const enabledEffects = rawValue ?
+            this.enabledEffects | effectInfo.mask :
+            this.enabledEffects & ~effectInfo.mask;
         const converter = effectInfo.converter;
-        this._uniforms[effectInfo.uniformName] = converter(rawValue);
+        const value = converter(rawValue);
+        if (enabledEffects !== this.enabledEffects || value !== this._uniforms[effectInfo.uniformName]) {
+            this._renderer.dirty = true;
+        }
+        this.enabledEffects = enabledEffects;
+        this._uniforms[effectInfo.uniformName] = value;
         if (effectInfo.shapeChanges) {
             this.setConvexHullDirty();
         }

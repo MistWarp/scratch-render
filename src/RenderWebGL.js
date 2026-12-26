@@ -906,7 +906,6 @@ class RenderWebGL extends EventEmitter {
             return;
         }
 
-        this.dirty = true;
         const currentLayerGroup = this._layerGroups[group];
         const startIndex = currentLayerGroup.drawListOffset;
         const endIndex = this._endIndexForKnownLayerGroup(currentLayerGroup);
@@ -964,6 +963,7 @@ class RenderWebGL extends EventEmitter {
                 this._drawList.splice(newIndex, 0, drawableID);
             }
 
+            if (this._drawList[oldIndex] !== drawableID) this.dirty = true;
             return newIndex;
         }
 
@@ -2457,6 +2457,12 @@ class RenderWebGL extends EventEmitter {
 
         drawable.updateCPURenderAttributes();
 
+        const silhouette = drawable.getPlainTouchingSilhouette();
+        const cached = silhouette && silhouette._hull;
+        if (cached && cached.width === width && cached.height === height && cached.data === silhouette._colorData) {
+            return cached.points;
+        }
+
         /**
          * Return the determinant of two vectors, the vector from A to B and the vector from A to C.
          *
@@ -2572,7 +2578,11 @@ class RenderWebGL extends EventEmitter {
 
         // Simplify boundary points using hull.js.
         // TODO: Remove this; this algorithm already generates convex hulls.
-        return hull(hullPoints, Infinity);
+        const points = hull(hullPoints, Infinity);
+        if (silhouette && silhouette._colorData) {
+            silhouette._hull = {width, height, data: silhouette._colorData, points};
+        }
+        return points;
     }
 
     /**
