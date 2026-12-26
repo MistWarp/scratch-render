@@ -8,6 +8,8 @@ const twgl = require('twgl.js');
 const SVGRenderer = require('@turbowarp/scratch-svg-renderer');
 const Skin = require('./Skin');
 const BitmapSkin = require('./BitmapSkin');
+const RasterCanvas = require('./RasterCanvas');
+const SkinResidency = require('./SkinResidency');
 const Drawable = require('./Drawable');
 const Rectangle = require('./Rectangle');
 const PenSkin = require('./PenSkin');
@@ -217,6 +219,10 @@ class RenderWebGL extends EventEmitter {
 
         /** @type {Skin[]} */
         this._allSkins = [];
+
+        this.residency = new SkinResidency();
+        this.bitmapCanvas = new RasterCanvas({reuse: true, contextOptions: {willReadFrequently: true}});
+        this.vectorCanvas = new RasterCanvas({reuse: false});
 
         /** @type {Array<int>} */
         this._drawList = [];
@@ -1031,6 +1037,7 @@ class RenderWebGL extends EventEmitter {
             return;
         }
         this.dirty = false;
+        this.residency.onFrame(performance.now());
 
         this._doExitDrawRegion();
 
@@ -1787,7 +1794,7 @@ class RenderWebGL extends EventEmitter {
         const drawable = this._allDrawables[drawableID];
 
         /** @todo remove this once URL-based skin setting is removed. */
-        if (!drawable.skin || !drawable.skin.getTexture(__nativeScale)) return null;
+        if (!drawable.skin || !drawable.skin.isMetricsReady()) return null;
 
         const bounds = drawable.getFastBounds(__touchingBounds);
 

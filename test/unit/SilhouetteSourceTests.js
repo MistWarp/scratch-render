@@ -12,22 +12,26 @@ global.document = {createElement: () => ({getContext: () => context})};
 global.ImageData = class {};
 const Silhouette = require('../../src/Silhouette');
 const SVGSkin = require('../../src/SVGSkin');
+const RasterCanvas = require('../../src/RasterCanvas');
+const SkinResidency = require('../../src/SkinResidency');
 
-const makeSkin = loaded => {
+const makeSkin = () => {
     const skin = Object.create(SVGSkin.prototype);
+    skin.residentPixelBytes = 0;
+    skin._renderer = {residency: new SkinResidency(), vectorCanvas: new RasterCanvas({reuse: false})};
     skin._silhouette = new Silhouette();
-    skin._canvas = {name: 'canvas', width: 4, height: 6};
-    skin._silhouette.update(skin._canvas);
-    skin._svgImage = {name: 'svg'};
-    skin._svgImageLoaded = loaded;
+    skin._silhouette.release(4, 6);
+    skin._size = [2, 3];
+    skin._svgImage = {name: 'svg', naturalWidth: 2, naturalHeight: 3};
+    skin._svgImageLoaded = true;
     skin._largestMIPScale = 2;
     skin.getTexture = () => null;
     calls.length = 0;
     return skin;
 };
 
-test('a vector silhouette is drawn from its image at the scale of its canvas', t => {
-    const skin = makeSkin(true);
+test('a vector silhouette is drawn from its image at the scale of its largest texture', t => {
+    const skin = makeSkin();
     skin.updateSilhouette();
     t.same(calls, [['clear'], ['transform', 2], ['draw', 'svg']]);
     t.equal(skin._silhouette._colorData.length, 4 * 6 * 4);
@@ -37,14 +41,18 @@ test('a vector silhouette is drawn from its image at the scale of its canvas', t
 });
 
 test('a vector silhouette keeps the old picture while a new image is loading', t => {
-    const skin = makeSkin(false);
+    const skin = makeSkin();
+    skin._keepSilhouetteWhileLoading();
+    t.same(calls, [['transform', 2], ['draw', 'svg']]);
+    skin._svgImageLoaded = false;
+    skin._svgImage.naturalWidth = 0;
     skin.updateSilhouette();
-    t.same(calls, [['clear'], ['draw', 'canvas']]);
+    t.equal(skin._silhouette._colorData.length, 4 * 6 * 4);
     t.end();
 });
 
 test('a vector skin given another picture reads that picture', t => {
-    const skin = makeSkin(true);
+    const skin = makeSkin();
     skin._silhouette.update({name: 'other', width: 2, height: 2});
     skin.updateSilhouette();
     t.same(calls, [['clear'], ['draw', 'other']]);

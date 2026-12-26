@@ -12,9 +12,6 @@ const ShaderManager = require('./ShaderManager');
  */
 const INDEX_OFFSET = 8;
 
-let __smallerMIPCanvas = null;
-let __smallerMIPContext = null;
-
 class SVGSkin extends Skin {
     /**
      * Create a new SVG skin.
@@ -35,12 +32,6 @@ class SVGSkin extends Skin {
         /** @type {Array<number>} */
         this._size = [0, 0];
 
-        /** @type {HTMLCanvasElement} */
-        this._canvas = document.createElement('canvas');
-
-        /** @type {CanvasRenderingContext2D} */
-        this._context = this._canvas.getContext('2d');
-
         /** @type {Array<WebGLTexture>} */
         this._scaledMIPs = [];
 
@@ -52,6 +43,38 @@ class SVGSkin extends Skin {
         * @type {Number}
         */
         this._maxTextureScale = 1;
+
+        renderer.residency.add(this);
+    }
+
+    canReleaseTexture () {
+        return this._svgImageLoaded;
+    }
+
+    canReleasePixels () {
+        return this._renderer.residency.releaseVectorPixels && this._svgImageLoaded && this._largestMIPScale > 0;
+    }
+
+    releaseTexture () {
+        this._scaledMIPs.forEach(texture => {
+            if (texture !== this._emptyImageTexture) this._renderer.gl.deleteTexture(texture);
+        });
+        this._scaledMIPs.length = 0;
+        this._renderer.residency.setTextureBytes(this, 0);
+    }
+
+    releasePixels () {
+        this._silhouette.release(this._silhouette._width, this._silhouette._height);
+        this._renderer.residency.setPixelBytes(this, 0);
+    }
+
+    _rasterize (scale) {
+        // Even if the canvas at the current scale has a nonzero size, the image's dimensions are floored
+        // pre-scaling; e.g. if an image has a width of 0.4 and is being rendered at 3x scale, the canvas will have
+        // a width of 1, but the image's width will be rounded down to 0 on some browsers (Firefox) prior to being
+        // drawn at that scale, resulting in an IndexSizeError if we attempt to draw it.
+        if (this._svgImage.naturalWidth <= 0 || this._svgImage.naturalHeight <= 0) return null;
+        return this._renderer.vectorCanvas.draw(this, this._svgImage, this._size[0], this._size[1], scale);
     }
 
     /**
@@ -61,6 +84,8 @@ class SVGSkin extends Skin {
         this._disposed = true;
         this._svgImage.onload = null;
         this.resetMIPs();
+        this._renderer.residency.remove(this);
+        this._renderer.vectorCanvas.forget(this);
         super.dispose();
     }
 
@@ -107,33 +132,8 @@ class SVGSkin extends Skin {
      */
     createMIP (scale) {
         const isLargestMIP = this._largestMIPScale < scale;
-        let canvas = this._canvas;
-        let context = this._context;
-        if (!isLargestMIP) {
-            if (__smallerMIPCanvas === null) {
-                __smallerMIPCanvas = document.createElement('canvas');
-                __smallerMIPContext = __smallerMIPCanvas.getContext('2d');
-            }
-            canvas = __smallerMIPCanvas;
-            context = __smallerMIPContext;
-        }
-
-        const [width, height] = this._size;
-        canvas.width = width * scale;
-        canvas.height = height * scale;
-        if (
-            canvas.width <= 0 ||
-            canvas.height <= 0 ||
-            // Even if the canvas at the current scale has a nonzero size, the image's dimensions are floored
-            // pre-scaling; e.g. if an image has a width of 0.4 and is being rendered at 3x scale, the canvas will have
-            // a width of 1, but the image's width will be rounded down to 0 on some browsers (Firefox) prior to being
-            // drawn at that scale, resulting in an IndexSizeError if we attempt to draw it.
-            this._svgImage.naturalWidth <= 0 ||
-            this._svgImage.naturalHeight <= 0
-        ) return super.getTexture();
-        context.clearRect(0, 0, canvas.width, canvas.height);
-        context.setTransform(scale, 0, 0, scale, 0, 0);
-        context.drawImage(this._svgImage, 0, 0);
+        const canvas = this._rasterize(scale);
+        if (canvas === null) return super.getTexture();
 
         // TW: Reading image data from <canvas> is very slow and causes animations to stutter,
         // so we just use the canvas directly instead.
@@ -148,13 +148,15 @@ class SVGSkin extends Skin {
 
         const mip = twgl.createTexture(this._renderer.gl, textureOptions);
 
+        const residency = this._renderer.residency;
+        residency.textureMisses++;
+        residency.setTextureBytes(this, this.residentTextureBytes + (canvas.width * canvas.height * 4));
+
         // Check if this is the largest MIP created so far. Currently, silhouettes only get scaled up.
         if (isLargestMIP) {
-            this._silhouette.update(textureData);
+            this._silhouette.release(canvas.width, canvas.height);
+            residency.setPixelBytes(this, 0);
             this._largestMIPScale = scale;
-        } else {
-            canvas.width = 1;
-            canvas.height = 1;
         }
 
         return mip;
@@ -163,11 +165,26 @@ class SVGSkin extends Skin {
     updateSilhouette (scale = [100, 100]) {
         // Ensure a silhouette exists.
         this.getTexture(scale);
-        if (this._svgImageLoaded && this._silhouette._lazyData === this._canvas) {
-            this._silhouette.unlazy(this._svgImage, this._largestMIPScale);
-        } else {
-            this._silhouette.unlazy();
+        const silhouette = this._silhouette;
+        const residency = this._renderer.residency;
+        const released = silhouette._colorData === null && silhouette._lazyData === null;
+        if (this._svgImageLoaded && released && this._largestMIPScale > 0) {
+            residency.pixelMisses++;
+            silhouette.readVector(this._svgImage, this._largestMIPScale);
+            residency.setPixelBytes(this, silhouette._width * silhouette._height * 4);
+            return;
         }
+        this.pixelsUsedAt = residency.now;
+        silhouette.unlazy();
+    }
+
+    _keepSilhouetteWhileLoading () {
+        const silhouette = this._silhouette;
+        if (!this._svgImageLoaded || this._largestMIPScale === 0 || silhouette._colorData || silhouette._lazyData) {
+            return;
+        }
+        const canvas = this._rasterize(this._largestMIPScale);
+        if (canvas !== null) silhouette.update(canvas);
     }
 
     /**
@@ -191,6 +208,7 @@ class SVGSkin extends Skin {
             this._scaledMIPs[mipLevel] = this.createMIP(mipScale);
         }
 
+        this.textureUsedAt = this._renderer.residency.now;
         return this._scaledMIPs[mipLevel] || super.getTexture();
     }
 
@@ -200,6 +218,7 @@ class SVGSkin extends Skin {
     onContextRestored () {
         this._scaledMIPs.length = 0;
         this._largestMIPScale = 0;
+        this._renderer.residency.setTextureBytes(this, 0);
         super.onContextRestored();
     }
 
@@ -210,6 +229,7 @@ class SVGSkin extends Skin {
         this._scaledMIPs.forEach(oldMIP => this._renderer.gl.deleteTexture(oldMIP));
         this._scaledMIPs.length = 0;
         this._largestMIPScale = 0;
+        this._renderer.residency.setTextureBytes(this, 0);
     }
 
     /**
@@ -220,6 +240,8 @@ class SVGSkin extends Skin {
      * @fires Skin.event:WasAltered
      */
     setSVG (svgData, rotationCenter) {
+        this._keepSilhouetteWhileLoading();
+        this._renderer.vectorCanvas.forget(this);
         const svgTag = loadSvgString(svgData);
         const svgText = serializeSvgToString(svgTag, this._renderer.customFonts);
         this._svgImageLoaded = false;

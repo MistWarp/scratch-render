@@ -55,6 +55,23 @@ class Skin {
         this.private = false;
 
         this.attachedDrawables = [];
+
+        this.residentTextureBytes = 0;
+        this.residentPixelBytes = 0;
+        this.textureUsedAt = 0;
+        this.pixelsUsedAt = 0;
+    }
+
+    isOnScreen () {
+        return this.attachedDrawables.some(drawable => drawable.getVisible());
+    }
+
+    canReleaseTexture () {
+        return false;
+    }
+
+    canReleasePixels () {
+        return false;
     }
 
     attachDrawable (drawable) {
@@ -183,6 +200,11 @@ class Skin {
      * @param {ImageData|HTMLCanvasElement} textureData - The canvas or image data to set the texture to.
      */
     _setTexture (textureData) {
+        this._uploadTexture(textureData);
+        this._silhouette.update(textureData);
+    }
+
+    _uploadTexture (textureData) {
         const gl = this._renderer.gl;
 
         gl.bindTexture(gl.TEXTURE_2D, this._texture);
@@ -191,8 +213,6 @@ class Skin {
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, textureData);
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-
-        this._silhouette.update(textureData);
     }
 
     /**
