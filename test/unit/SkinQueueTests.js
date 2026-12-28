@@ -24,6 +24,8 @@ svgRenderer.serializeSvgToString = () => '<svg/>';
 const RenderWebGL = require('../../src/RenderWebGL');
 const SkinQueue = require('../../src/SkinQueue');
 
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
 const setup = () => {
     images.length = 0;
     frames = [];
@@ -46,7 +48,7 @@ test('a skin made for now loads at once and is never waiting', t => {
     t.end();
 });
 
-test('skins made for later know their size and load one per frame', t => {
+test('skins made for later know their size and load one per frame', async t => {
     const renderer = setup();
     const ids = [0, 1, 2].map(() => renderer.createSVGSkinForLater('<svg/>', [1, 1]));
     t.same(renderer.getSkinSize(ids[2]), [20, 10]);
@@ -58,10 +60,12 @@ test('skins made for later know their size and load one per frame', t => {
     runFrame();
     t.equal(started(), 1, 'the next one waits for the last');
     images[0].onload();
+    await settle();
     t.equal(started(), 1, 'and for the next frame');
     runFrame();
     t.equal(started(), 2);
     images[1].onerror();
+    await settle();
     runFrame();
     images[2].onload();
     t.equal(renderer.waitingSkinCount, 0);
@@ -83,12 +87,15 @@ test('a waiting skin loads as soon as something draws it', t => {
     t.end();
 });
 
-test('full speed loads many at once without waiting for frames', t => {
+test('full speed loads many at once without waiting for frames', async t => {
     const renderer = setup();
     for (let i = 0; i < 20; i++) renderer.createSVGSkinForLater('<svg/>', [1, 1]);
     renderer.loadWaitingSkins();
     t.equal(started(), 8);
-    for (let i = 0; i < 20; i++) images[i].onload();
+    for (let i = 0; i < 20; i++) {
+        images[i].onload();
+        await settle();
+    }
     t.equal(started(), 20);
     t.equal(renderer.waitingSkinCount, 0);
 
@@ -107,5 +114,28 @@ test('destroying or replacing a waiting skin takes it off the queue', t => {
     t.ok(images[1].src);
     runFrame();
     t.equal(started(), 1);
+    t.end();
+});
+
+test('closing a project at full speed starts no more images', async t => {
+    const renderer = setup();
+    const ids = [];
+    for (let i = 0; i < 20; i++) ids.push(renderer.createSVGSkinForLater('<svg/>', [1, 1]));
+    renderer.loadWaitingSkins();
+    ids.forEach(id => renderer.destroySkin(id));
+    await settle();
+    t.equal(started(), 8);
+    t.equal(renderer.waitingSkinCount, 0);
+    t.end();
+});
+
+test('an image that cannot be started does not hold up the rest', async t => {
+    const renderer = setup();
+    const ids = [0, 1].map(() => renderer.createSVGSkinForLater('<svg/>', [1, 1]));
+    renderer._allSkins[ids[0]]._waitingSource = '\ud800';
+    t.throws(() => renderer.loadWaitingSkins());
+    await settle();
+    t.ok(images[1].src);
+    t.equal(renderer.waitingSkinCount, 1);
     t.end();
 });

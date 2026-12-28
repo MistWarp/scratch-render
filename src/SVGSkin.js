@@ -294,7 +294,12 @@ class SVGSkin extends Skin {
     startLoading () {
         const source = this._waitingSource;
         this._waitingSource = null;
-        this._svgImage.src = `data:image/svg+xml;utf8,${encodeURIComponent(source)}`;
+        try {
+            this._svgImage.src = `data:image/svg+xml;utf8,${encodeURIComponent(source)}`;
+        } catch (error) {
+            this._leaveQueue();
+            throw error;
+        }
     }
 
 }

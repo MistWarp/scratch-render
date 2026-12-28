@@ -28,7 +28,7 @@ class SkinQueue {
         const wasLoading = this._loading.delete(skin);
         if (!wasWaiting && !wasLoading) return;
         if (this.size === 0) this._fullSpeed = false;
-        this._continue();
+        if (wasLoading) Promise.resolve().then(() => this._continue());
     }
 
     loadAtFullSpeed () {
