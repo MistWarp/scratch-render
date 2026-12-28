@@ -32,6 +32,12 @@ class SVGSkin extends Skin {
         /** @type {boolean} */
         this._svgImageLoaded = false;
 
+        this._waitingSource = null;
+
+        this._queue = null;
+
+        this.waitsForTurn = false;
+
         /** @type {Array<number>} */
         this._size = [0, 0];
 
@@ -60,6 +66,9 @@ class SVGSkin extends Skin {
     dispose () {
         this._disposed = true;
         this._svgImage.onload = null;
+        this._svgImage.onerror = null;
+        this._waitingSource = null;
+        this._leaveQueue();
         this.resetMIPs();
         super.dispose();
     }
@@ -175,6 +184,8 @@ class SVGSkin extends Skin {
      * @return {WebGLTexture} The GL texture representation of this skin when drawing at the given scale.
      */
     getTexture (scale) {
+        if (this._queue && this._waitingSource !== null) this._queue.load(this);
+
         // The texture only ever gets uniform scale. Take the larger of the two axes.
         const scaleMax = scale ? Math.max(Math.abs(scale[0]), Math.abs(scale[1])) : 100;
         const requestedScale = Math.min(scaleMax / 100, this._maxTextureScale);
@@ -234,7 +245,9 @@ class SVGSkin extends Skin {
         this._size[1] = height;
 
         // If there is another load already in progress, replace the old onload to effectively cancel the old load
+        this._svgImage.onerror = () => this._leaveQueue();
         this._svgImage.onload = () => {
+            this._leaveQueue();
             if (this._disposed) return;
             if (width === 0 || height === 0) {
                 super.setEmptyImageData();
@@ -261,7 +274,32 @@ class SVGSkin extends Skin {
             this.emitWasAltered();
         };
 
-        this._svgImage.src = `data:image/svg+xml;utf8,${encodeURIComponent(svgText)}`;
+        this._waitingSource = svgText;
+        if (this.waitsForTurn) {
+            this.waitsForTurn = false;
+            this._queue = this._renderer.skinQueue;
+            this._queue.add(this);
+        } else {
+            this._leaveQueue();
+            this.startLoading();
+        }
+    }
+
+    _leaveQueue () {
+        const queue = this._queue;
+        this._queue = null;
+        if (queue) queue.delete(this);
+    }
+
+    startLoading () {
+        const source = this._waitingSource;
+        this._waitingSource = null;
+        try {
+            this._svgImage.src = `data:image/svg+xml;utf8,${encodeURIComponent(source)}`;
+        } catch (error) {
+            this._leaveQueue();
+            throw error;
+        }
     }
 
 }
