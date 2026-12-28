@@ -14,6 +14,7 @@ const PenSkin = require('./PenSkin');
 const RenderConstants = require('./RenderConstants');
 const ShaderManager = require('./ShaderManager');
 const SVGSkin = require('./SVGSkin');
+const SkinQueue = require('./SkinQueue');
 const TextBubbleSkin = require('./TextBubbleSkin');
 const EffectTransform = require('./EffectTransform');
 const CanvasMeasurementProvider = require('./util/canvas-measurement-provider');
@@ -217,6 +218,8 @@ class RenderWebGL extends EventEmitter {
 
         /** @type {Skin[]} */
         this._allSkins = [];
+
+        this.skinQueue = new SkinQueue();
 
         /** @type {Array<int>} */
         this._drawList = [];
@@ -622,6 +625,23 @@ class RenderWebGL extends EventEmitter {
         newSkin.setSVG(svgData, rotationCenter);
         this._allSkins[skinId] = newSkin;
         return skinId;
+    }
+
+    createSVGSkinForLater(svgData, rotationCenter) {
+        const skinId = this._nextSkinId++;
+        const newSkin = new SVGSkin(skinId, this);
+        newSkin.waitsForTurn = true;
+        newSkin.setSVG(svgData, rotationCenter);
+        this._allSkins[skinId] = newSkin;
+        return skinId;
+    }
+
+    get waitingSkinCount() {
+        return this.skinQueue.size;
+    }
+
+    loadWaitingSkins() {
+        this.skinQueue.loadAtFullSpeed();
     }
 
     /**
