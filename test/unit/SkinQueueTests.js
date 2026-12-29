@@ -19,7 +19,14 @@ const runFrame = () => {
 };
 
 const svgRenderer = require('@turbowarp/scratch-svg-renderer');
-svgRenderer.loadSvgString = () => ({viewBox: {baseVal: {x: 0, y: 0, width: 20, height: 10}}});
+const offsetSvg = '<svg viewBox="1800 -1200 20 10"/>';
+svgRenderer.loadSvgString = source => ({
+    viewBox: {
+        baseVal: source === offsetSvg ?
+            {x: 1800, y: -1200, width: 20, height: 10} :
+            {x: 0, y: 0, width: 20, height: 10}
+    }
+});
 svgRenderer.serializeSvgToString = () => '<svg/>';
 const RenderWebGL = require('../../src/RenderWebGL');
 const SkinQueue = require('../../src/SkinQueue');
@@ -45,6 +52,28 @@ test('a skin made for now loads at once and is never waiting', t => {
     renderer.createSVGSkin('<svg/>', [1, 1]);
     t.equal(started(), 1);
     t.equal(renderer.waitingSkinCount, 0);
+    t.end();
+});
+
+test('a new SVG reports its center in viewBox coordinates before it loads', t => {
+    const renderer = setup();
+    const id = renderer.createSVGSkinForLater(offsetSvg);
+    const skin = renderer._allSkins[id];
+    t.same(renderer.getSkinRotationCenter(id), [1810, -1195]);
+    runFrame();
+    images[0].onload();
+    t.same(Array.from(skin.rotationCenter).slice(0, 2), [10, 5]);
+
+    renderer.updateSVGSkin(id, '<svg/>');
+    t.same(renderer.getSkinRotationCenter(id), [10, 5]);
+    t.end();
+});
+
+test('an explicit SVG rotation center is still relative to the viewBox origin on stage', t => {
+    const renderer = setup();
+    const id = renderer.createSVGSkin(offsetSvg, [1803, -1193]);
+    images[0].onload();
+    t.same(Array.from(renderer._allSkins[id].rotationCenter).slice(0, 2), [3, 7]);
     t.end();
 });
 

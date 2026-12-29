@@ -40,6 +40,7 @@ class SVGSkin extends Skin {
 
         /** @type {Array<number>} */
         this._size = [0, 0];
+        this._viewBoxOrigin = [0, 0];
 
         /** @type {HTMLCanvasElement} */
         this._canvas = document.createElement('canvas');
@@ -78,6 +79,13 @@ class SVGSkin extends Skin {
      */
     get size () {
         return [this._size[0], this._size[1]];
+    }
+
+    calculateRotationCenter () {
+        return [
+            this._viewBoxOrigin[0] + (this._size[0] / 2),
+            this._viewBoxOrigin[1] + (this._size[1] / 2)
+        ];
     }
 
     useNearest (scale, drawable) {
@@ -241,6 +249,8 @@ class SVGSkin extends Skin {
         // drawables using this skin to update, until the image is loaded.
         // We need to do this because the VM reads the skin's `size` directly after calling `setSVG`.
         // TODO: return a Promise so that the VM can read the skin's `size` after the image is loaded.
+        this._viewBoxOrigin[0] = x;
+        this._viewBoxOrigin[1] = y;
         this._size[0] = width;
         this._size[1] = height;
 
