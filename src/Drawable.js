@@ -43,12 +43,69 @@ const alphaAt = (data, width, height, x, y) => {
 
 const touchesTexel = (data, width, height, linear, x, y) => {
     if (linear) {
+        if (x >= 0 && y >= 0 && x + 1 < width && y + 1 < height) {
+            const offset = (((y * width) + x) * 4) + 3;
+            const below = offset + (width * 4);
+            return data[offset] > 0 || data[offset + 4] > 0 || data[below] > 0 || data[below + 4] > 0;
+        }
         return alphaAt(data, width, height, x, y) > 0 ||
             alphaAt(data, width, height, x + 1, y) > 0 ||
             alphaAt(data, width, height, x, y + 1) > 0 ||
             alphaAt(data, width, height, x + 1, y + 1) > 0;
     }
     return alphaAt(data, width, height, x, y) > 0;
+};
+
+const firstColumns = new Float64Array(2048);
+const secondColumns = new Float64Array(firstColumns.length);
+const nearAxisAligned = matrix => matrix[3] === 0 && matrix[7] === 0 && matrix[15] === 1 &&
+    Math.abs(matrix[1]) < 1e-12 && Math.abs(matrix[4]) < 1e-12;
+
+const columnAt = (matrix, x, y, width) => {
+    const local = Math.fround(0.5 - ((x * matrix[0]) + (y * matrix[4]) + matrix[12]));
+    return Math.abs(local) < FLOATING_POINT_ERROR_ALLOWANCE ? 0 : Math.floor(local * (width - 1));
+};
+
+const rowAt = (matrix, x, y, height) => {
+    const local = Math.fround(((x * matrix[1]) + (y * matrix[5]) + matrix[13]) + 0.5);
+    return Math.abs(local) < FLOATING_POINT_ERROR_ALLOWANCE ? 0 : Math.floor(local * (height - 1));
+};
+
+const touchingAligned = (a, b, first, second, firstLinear, secondLinear, bounds) => {
+    const left = Math.fround(bounds.left);
+    const right = Math.fround(bounds.right);
+    const top = Math.fround(bounds.top);
+    const width = bounds.right - bounds.left;
+    const aw = first._width;
+    const ah = first._height;
+    const bw = second._width;
+    const bh = second._height;
+    let previousA;
+    let previousB;
+    for (let row = bounds.bottom; row <= bounds.top; row++) {
+        const y = Math.fround(row);
+        const ay = rowAt(a, left, y, ah);
+        const by = rowAt(b, left, y, bh);
+        if (ay !== rowAt(a, right, y, ah) || by !== rowAt(b, right, y, bh)) return null;
+        if (ay === previousA && by === previousB) continue;
+        previousA = ay;
+        previousB = by;
+        for (let i = 0; i <= width; i++) {
+            if (row === bounds.bottom) {
+                const x = Math.fround(bounds.left + i);
+                const ax = columnAt(a, x, y, aw);
+                const bx = columnAt(b, x, y, bw);
+                if (ax !== columnAt(a, x, top, aw) || bx !== columnAt(b, x, top, bw)) return null;
+                firstColumns[i] = ax;
+                secondColumns[i] = bx;
+            }
+            if (touchesTexel(first._colorData, aw, ah, firstLinear, firstColumns[i], ay) &&
+                touchesTexel(second._colorData, bw, bh, secondLinear, secondColumns[i], by)) {
+                return true;
+            }
+        }
+    }
+    return false;
 };
 
 /**
@@ -878,6 +935,12 @@ class Drawable {
         const right = bounds.right;
         const bottom = bounds.bottom;
         const top = bounds.top;
+
+        if (right - left >= 3 && right - left < firstColumns.length && top - bottom >= 3 &&
+            nearAxisAligned(a) && nearAxisAligned(b)) {
+            const hit = touchingAligned(a, b, firstSilhouette, secondSilhouette, firstLinear, secondLinear, bounds);
+            if (hit !== null) return hit;
+        }
 
         for (let column = left; column <= right; column++) {
             const x = Math.fround(column);
