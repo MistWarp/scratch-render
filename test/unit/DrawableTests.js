@@ -146,3 +146,45 @@ test('rotate and scale', t => {
 
     t.end();
 });
+
+test('unused drawables allocate no transform and retired drawables share only private storage', t => {
+    const renderer = {_idleTransforms: []};
+    const unused = new Drawable(1, renderer);
+    unused.updateEffect('fisheye', 0);
+    t.equal(unused._uniforms, null);
+    t.equal(unused._transform, null);
+    unused.dispose();
+    t.equal(renderer._idleTransforms.length, 0);
+
+    const first = new Drawable(2, renderer);
+    first.skin = new MockSkin(1, mockRenderer(first));
+    first.skin.size = [37, 19];
+    first.updateProperties({position: [71, -34], direction: -50, scale: [-111, 240]});
+    first.updateEffect('ghost', 50);
+    t.equal(first.getUniforms().u_ghost, 0.5);
+    const firstModel = first.getUniforms().u_modelMatrix;
+    const saved = Array.from(firstModel);
+    t.equal(first._inverseMatrix, null);
+    first.updateMatrix();
+    const previous = first._inverseMatrix;
+    first.dispose();
+    first.dispose();
+    t.equal(renderer._idleTransforms.length, 1);
+
+    const second = new Drawable(3, renderer);
+    const fresh = new Drawable(4, {});
+    t.same(second.getAABB(), fresh.getAABB());
+    t.equal(renderer._idleTransforms.length, 0);
+    for (const drawable of [second, fresh]) {
+        drawable.skin = new MockSkin(2, mockRenderer(drawable));
+        drawable.skin.size = [11, 23];
+        drawable.updateMatrix();
+    }
+    t.equal(second.getUniforms().u_ghost, 1);
+    t.equal(second._inverseMatrix, previous);
+    t.same(second._inverseMatrix, fresh._inverseMatrix);
+    t.not(second.getUniforms().u_modelMatrix, firstModel);
+    t.same(Array.from(firstModel), saved);
+    t.same(second.getSnappedFastBounds(), fresh.getSnappedFastBounds());
+    t.end();
+});

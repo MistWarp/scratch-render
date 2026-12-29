@@ -19,10 +19,20 @@ const __hullTransform = twgl.m4.identity();
 const __nextVector = twgl.v3.create();
 const FLOATING_POINT_ERROR_ALLOWANCE = 1e-6;
 const FREE_MOVES_RANGE = 1e4;
+const MAX_IDLE_TRANSFORMS = 128;
 const SHAPE_EFFECTS_MASK = ShaderManager.EFFECT_INFO.fisheye.mask |
     ShaderManager.EFFECT_INFO.whirl.mask |
     ShaderManager.EFFECT_INFO.pixelate.mask |
     ShaderManager.EFFECT_INFO.mosaic.mask;
+
+class DrawableTransform {
+    constructor () {
+        this.rotationMatrix = twgl.m4.identity();
+        this.rotationAdjusted = twgl.v3.create();
+        this.skinScale = twgl.v3.create();
+        this.inverse = null;
+    }
+}
 
 const alphaAt = (data, width, height, x, y) => {
     if (x >= width || y >= height || x < 0 || y < 0) {
@@ -99,43 +109,20 @@ class Drawable {
          * @type {Object.<string,*>}
          * @private
          */
-        this._uniforms = {
-            /**
-             * The model matrix, to concat with projection at draw time.
-             * @type {module:twgl/m4.Mat4}
-             */
-            u_modelMatrix: twgl.m4.identity(),
-
-            /**
-             * The color to use in the silhouette draw mode.
-             * @type {Array<number>}
-             */
-            u_silhouetteColor: Drawable.color4fFromID(this._id)
-        };
-
-        // Effect values are uniforms too
-        const numEffects = ShaderManager.EFFECTS.length;
-        for (let index = 0; index < numEffects; ++index) {
-            const effectName = ShaderManager.EFFECTS[index];
-            const effectInfo = ShaderManager.EFFECT_INFO[effectName];
-            const converter = effectInfo.converter;
-            this._uniforms[effectInfo.uniformName] = converter(0);
-        }
+        this._uniforms = null;
 
         this._position = twgl.v3.create(0, 0);
         this._scale = twgl.v3.create(100, 100);
         this._direction = 90;
         this._transformDirty = true;
-        this._rotationMatrix = twgl.m4.identity();
+        this._transform = null;
         this._rotationTransformDirty = true;
-        this._rotationAdjusted = twgl.v3.create();
         this._rotationCenterDirty = true;
-        this._skinScale = twgl.v3.create(0, 0, 0);
         this._skinScaleDirty = true;
         this._skinSlot = -1;
-        this._inverseMatrix = twgl.m4.identity();
+        this._inverseMatrix = null;
         this._inverseTransformDirty = true;
-        this._snappedFastBounds = new Rectangle();
+        this._snappedFastBounds = null;
         this._snappedFastBoundsDirty = true;
         this._freeMovesLeft = NaN;
         this._freeMovesRight = 0;
@@ -173,6 +160,18 @@ class Drawable {
         this.interactive = true;
     }
 
+    _initUniforms () {
+        this._uniforms = {
+            u_modelMatrix: null,
+            u_silhouetteColor: Drawable.color4fFromID(this._id)
+        };
+        for (let i = 0; i < ShaderManager.EFFECTS.length; i++) {
+            const info = ShaderManager.EFFECT_INFO[ShaderManager.EFFECTS[i]];
+            const converter = info.converter;
+            this._uniforms[info.uniformName] = converter(0);
+        }
+    }
+
     setHighQuality (highQuality) {
         this._highQuality = highQuality;
     }
@@ -183,6 +182,12 @@ class Drawable {
     dispose () {
         // Use the setter: disconnect events
         this.skin = null;
+        const pool = this._renderer._idleTransforms;
+        if (this._transform && pool && pool.length < MAX_IDLE_TRANSFORMS) {
+            pool.push(this._transform);
+        }
+        this._transform = null;
+        this._inverseMatrix = null;
     }
 
     /**
@@ -323,6 +328,13 @@ class Drawable {
      */
     updateEffect (effectName, rawValue) {
         const effectInfo = ShaderManager.EFFECT_INFO[effectName];
+        if (!this._uniforms) {
+            if (Object.is(rawValue, 0)) {
+                if (effectInfo.shapeChanges) this.setConvexHullDirty();
+                return;
+            }
+            this._initUniforms();
+        }
         const enabledEffects = rawValue ?
             this.enabledEffects | effectInfo.mask :
             this.enabledEffects & ~effectInfo.mask;
@@ -370,6 +382,17 @@ class Drawable {
      * @private
      */
     _calculateTransform () {
+        if (!this._transform) {
+            const pool = this._renderer._idleTransforms;
+            this._transform = (pool && pool.pop()) || new DrawableTransform();
+            if (!this._uniforms) this._initUniforms();
+            this._uniforms.u_modelMatrix = twgl.m4.identity();
+            if (!this.skin) {
+                this._transform.skinScale.fill(0);
+                this._transform.rotationAdjusted.fill(0);
+            }
+        }
+        const transform = this._transform;
         if (this._rotationTransformDirty) {
             const rotation = (270 - this._direction) * Math.PI / 180;
 
@@ -383,12 +406,12 @@ class Drawable {
             // assigning the values that will never change.
             const c = Math.cos(rotation);
             const s = Math.sin(rotation);
-            this._rotationMatrix[0] = c;
-            this._rotationMatrix[1] = s;
+            transform.rotationMatrix[0] = c;
+            transform.rotationMatrix[1] = s;
             // this._rotationMatrix[2] = 0;
             // this._rotationMatrix[3] = 0;
-            this._rotationMatrix[4] = -s;
-            this._rotationMatrix[5] = c;
+            transform.rotationMatrix[4] = -s;
+            transform.rotationMatrix[5] = c;
             // this._rotationMatrix[6] = 0;
             // this._rotationMatrix[7] = 0;
             // this._rotationMatrix[8] = 0;
@@ -432,7 +455,7 @@ class Drawable {
             const scale0 = this._scale[0];
             const scale1 = this._scale[1];
 
-            const rotationAdjusted = this._rotationAdjusted;
+            const rotationAdjusted = transform.rotationAdjusted;
             rotationAdjusted[0] = (center0 - (skinSize0 / 2)) * scale0 / 100;
             rotationAdjusted[1] = ((center1 - (skinSize1 / 2)) * scale1 / 100) * -1;
             // rotationAdjusted[2] = 0;
@@ -452,7 +475,7 @@ class Drawable {
             // Locally assign skinSize to keep from having the Skin getter
             // properties called twice.
             const skinSize = this.skin.size;
-            const scaledSize = this._skinScale;
+            const scaledSize = transform.skinScale;
             scaledSize[0] = skinSize[0] * this._scale[0] / 100;
             scaledSize[1] = skinSize[1] * this._scale[1] / 100;
             // scaledSize[2] = 0;
@@ -475,14 +498,14 @@ class Drawable {
         // _calculateTransform and greatly reduce the ammount of math and array
         // assignments needed.
 
-        const scale0 = this._skinScale[0];
-        const scale1 = this._skinScale[1];
-        const rotation00 = this._rotationMatrix[0];
-        const rotation01 = this._rotationMatrix[1];
-        const rotation10 = this._rotationMatrix[4];
-        const rotation11 = this._rotationMatrix[5];
-        const adjusted0 = this._rotationAdjusted[0];
-        const adjusted1 = this._rotationAdjusted[1];
+        const scale0 = transform.skinScale[0];
+        const scale1 = transform.skinScale[1];
+        const rotation00 = transform.rotationMatrix[0];
+        const rotation01 = transform.rotationMatrix[1];
+        const rotation10 = transform.rotationMatrix[4];
+        const rotation11 = transform.rotationMatrix[5];
+        const adjusted0 = transform.rotationAdjusted[0];
+        const adjusted1 = transform.rotationAdjusted[1];
         const position0 = this._position[0];
         const position1 = this._position[1];
 
@@ -656,7 +679,8 @@ class Drawable {
 
     getSnappedFastBounds () {
         if (this._snappedFastBoundsDirty) {
-            this.getFastBounds(this._snappedFastBounds).snapToInt();
+            this._snappedFastBounds = this.getFastBounds(this._snappedFastBounds);
+            this._snappedFastBounds.snapToInt();
             this._snappedFastBoundsDirty = false;
         }
         return this._snappedFastBounds;
@@ -702,7 +726,9 @@ class Drawable {
         }
         // Get the inverse of the model matrix or update it.
         if (this._inverseTransformDirty) {
-            const inverse = this._inverseMatrix;
+            if (!this._transform.inverse) this._transform.inverse = twgl.m4.identity();
+            const inverse = this._transform.inverse;
+            this._inverseMatrix = inverse;
             twgl.m4.copy(this._uniforms.u_modelMatrix, inverse);
             // The normal matrix uses a z scaling of 0 causing model[10] to be
             // 0. Getting a 4x4 inverse is impossible without a scaling in x, y,
