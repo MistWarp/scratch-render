@@ -215,6 +215,7 @@ class RenderWebGL extends EventEmitter {
 
         /** @type {Drawable[]} */
         this._allDrawables = [];
+        this._idleTransforms = [];
 
         /** @type {Skin[]} */
         this._allSkins = [];

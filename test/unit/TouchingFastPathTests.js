@@ -245,3 +245,67 @@ test('snapped fast bounds follow the drawable', t => {
     );
     t.end();
 });
+
+test('aligned overlaps match point sampling across scales, flips, filters and changing masks', t => {
+    const random = makeRandom(73);
+    const point = twgl.v3.create();
+    let hits = 0;
+    let misses = 0;
+    let mismatches = 0;
+    for (const size of [[1, 15], [10, 1], [23, 19], [32, 24]]) {
+        const first = makeDrawable(random, size[0], size[1]);
+        const second = makeDrawable(random, 27, 19);
+        for (let i = 0; i < 100; i++) {
+            for (const item of [first, second]) {
+                const scale = scales[Math.floor(random() * scales.length)];
+                item.updateProperties({
+                    position: [Math.floor(random() * 14) - 7, Math.floor(random() * 14) - 7],
+                    direction: random() < 0.5 ? 90 : -90,
+                    scale: [random() < 0.5 ? scale : -scale, scale]
+                });
+                item.updateCPURenderAttributes();
+            }
+            first.isTouching = i & 1 ? first._isTouchingLinear : first._isTouchingNearest;
+            second.isTouching = i & 2 ? second._isTouchingLinear : second._isTouchingNearest;
+            const alpha = first.skin._silhouette._colorData;
+            for (let j = 3; j < alpha.length; j += 4) {
+                alpha[j] = i % 3 && random() < 0.04 ? 1 : 0;
+            }
+            const bounds = Rectangle.intersect(snappedBounds(first), snappedBounds(second), new Rectangle());
+            const expected = slowTouchingPair(first, second, bounds);
+            if (expected) hits++;
+            else misses++;
+            if (Drawable.isTouchingPair(first, second, bounds, point) !== expected) mismatches++;
+        }
+    }
+    t.equal(mismatches, 0);
+    t.ok(hits > 10);
+    t.ok(misses > 10);
+    t.end();
+});
+
+test('a tiny rotation can still put the opposite edge in a different texel', t => {
+    const random = makeRandom(12);
+    const first = makeDrawable(random, 3, 3);
+    const second = makeDrawable(random, 3, 3);
+    first.isTouching = first._isTouchingNearest;
+    second.isTouching = second._isTouchingNearest;
+    first.skin._silhouette._colorData.fill(0);
+    second.skin._silhouette._colorData.fill(255);
+    const bounds = {left: 29790, right: 29810, bottom: 29790, top: 29810};
+    for (const item of [first, second]) {
+        item._inverseMatrix.fill(0);
+        item._inverseMatrix[15] = 1;
+    }
+    for (const index of [1, 4]) {
+        first._inverseMatrix[1] = 0;
+        first._inverseMatrix[4] = 0;
+        first._inverseMatrix[index] = index === 1 ? -5e-13 : 5e-13;
+        const alpha = first.skin._silhouette._colorData;
+        alpha.fill(0);
+        alpha[index === 1 ? 7 : 15] = 255;
+        t.equal(slowTouchingPair(first, second, bounds), true);
+        t.equal(Drawable.isTouchingPair(first, second, bounds, twgl.v3.create()), true);
+    }
+    t.end();
+});
